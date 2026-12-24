@@ -22,6 +22,9 @@ def get_engine(url: str) -> Engine:
     """Create a SQLAlchemy engine for the supplied database URL."""
     if url.startswith("sqlite") and ":memory:" not in url:
         connect_args = {"check_same_thread": False}
+    elif url.startswith("postgresql"):
+        # DATE(created_at) follows the session time zone, and days are UTC days here.
+        connect_args = {"options": "-c timezone=utc"}
     else:
         connect_args = {}
     return create_engine(url, future=True, pool_pre_ping=True, connect_args=connect_args)

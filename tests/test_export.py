@@ -187,7 +187,7 @@ def test_run_export_writes_all_files(settings, monkeypatch) -> None:
         lambda engine: AnalysisData(posts=posts, answers=pd.DataFrame(), daily=daily),
     )
     outputs = export.run_export(settings)
-    assert len(outputs) >= 8
+    assert len(outputs) == 7
     for name in export.STAR_FILES:
         assert (settings.exports_dir / name).exists()
     fact = pd.read_csv(settings.exports_dir / "fact_post.csv")

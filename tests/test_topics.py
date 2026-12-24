@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
-from ctr.analysis.topics import rank_trending, topic_model
+from ctr.analysis.topics import (
+    TREND_COLUMNS,
+    change_label,
+    rank_trending,
+    topic_model,
+    window_masks,
+)
 
 
 def test_planted_spike_ranks_first() -> None:
@@ -47,18 +54,61 @@ def test_planted_spike_ranks_first() -> None:
     assert trending.iloc[0]["z_score"] > 0
 
 
+def _weekly(counts: dict[str, tuple[int, int]], per_week: int) -> pd.DataFrame:
+    """Two full weeks of posts, plus one post on the unfinished newest day."""
+    rows = [{"created_at": pd.Timestamp("2025-03-15 08:00", tz="UTC"), "tags": ["today"]}]
+    for week, start in enumerate(("2025-03-08", "2025-03-01")):
+        for index in range(per_week):
+            moment = pd.Timestamp(start, tz="UTC") + pd.Timedelta(hours=167.9 * index / per_week)
+            tags = [tag for tag, count in counts.items() if index < count[week]]
+            rows.append({"created_at": moment, "tags": tags})
+    return pd.DataFrame(rows)
+
+
+def test_windows_cover_every_hour_of_both_weeks() -> None:
+    hours = pd.Series(pd.date_range("2025-02-20", "2025-03-15 09:00", freq="h", tz="UTC"))
+    current, prior = window_masks(hours)
+    assert current.sum() == prior.sum() == 7 * 24
+    assert not (current & prior).any()
+    assert hours[current].max() == pd.Timestamp("2025-03-14 23:00", tz="UTC")
+    assert hours[prior].max() == pd.Timestamp("2025-03-07 23:00", tz="UTC")
+
+
+def test_new_terms_have_no_percentage() -> None:
+    assert change_label(4, 0) == "new"
+    assert change_label(0, 4) == "gone"
+    assert change_label(7, 1) == "+600%"
+    trending = rank_trending(_weekly({"fresh": (9, 0)}, per_week=40)).set_index("term")
+    assert trending.loc["fresh", "change"] == "new"
+
+
+def test_small_terms_are_left_out() -> None:
+    trending = rank_trending(_weekly({"rare": (3, 1), "kept": (4, 1)}, per_week=40))
+    assert set(trending["term"]) == {"kept"}
+
+
+def test_one_real_rise_survives_correction_and_noise_does_not() -> None:
+    noise = {f"noise{index}": (7, 2) for index in range(40)}
+    trending = rank_trending(_weekly({"real": (60, 5), **noise}, per_week=100)).set_index("term")
+    assert trending.index[0] == "real"
+    assert bool(trending.loc["real", "significant"])
+    assert not trending.drop("real")["significant"].any()
+    assert (trending["q_value"] >= trending["p_value"]).all()
+
+
+def test_false_discoveries_stay_rare_without_any_trend() -> None:
+    rng = np.random.default_rng(11)
+    found = 0
+    for _ in range(40):
+        counts = {f"t{i}": tuple(rng.binomial(100, 0.08, 2)) for i in range(60)}
+        found += bool(rank_trending(_weekly(counts, per_week=100))["significant"].any())
+    assert found <= 5
+
+
 def test_rank_trending_empty() -> None:
     result = rank_trending(pd.DataFrame())
     assert result.empty
-    assert list(result.columns) == [
-        "term",
-        "current_count",
-        "prior_count",
-        "delta",
-        "pct_change",
-        "z_score",
-        "kind",
-    ]
+    assert list(result.columns) == TREND_COLUMNS
 
 
 def test_topic_model_returns_k_topics_with_ten_terms() -> None:

@@ -1,0 +1,38 @@
+{
+  "databases": {
+    "sqlite": {
+      "seconds": {
+        "ingest": 1.28,
+        "analyze": 11.92,
+        "brief": 0.14,
+        "export": 0.22
+      },
+      "rows": {
+        "posts": 6500,
+        "answers": 7828,
+        "authors": 5025,
+        "tags": 1204,
+        "post_tags": 21153,
+        "engagement_daily": 773
+      }
+    },
+    "postgresql": {
+      "seconds": {
+        "ingest": 1.96,
+        "analyze": 11.95,
+        "brief": 0.27,
+        "export": 0.28
+      },
+      "rows": {
+        "posts": 6500,
+        "answers": 7828,
+        "authors": 5025,
+        "tags": 1204,
+        "post_tags": 21153,
+        "engagement_daily": 773
+      }
+    }
+  },
+  "files_compared": 19,
+  "problems": []
+}

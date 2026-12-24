@@ -1,190 +1,133 @@
 # CommunityTopicRadar
 
-CommunityTopicRadar is a community-engagement analytics pipeline for program owners who
-need to understand a public developer Q&A community without reading thousands of threads.
-It scrapes real questions and answers from the Stack Exchange API, stores them in
-PostgreSQL or SQLite, and produces trending-topic rankings, a content-gap backlog, member
-segments, engagement anomalies, and plain-language topic briefs. A five-tab Streamlit
-dashboard and a Power BI-ready star schema make the results usable by non-technical
-stakeholders.
+CommunityTopicRadar analyses a public question-and-answer community for the people who run it.
+It scrapes Cross Validated (stats.stackexchange.com) through the Stack Exchange API, stores the
+posts in PostgreSQL or SQLite, and reports topics, trends, unanswered areas, author segments and
+unusual days, with short topic briefs written by a language model.
 
-## Architecture
+Python 3.11, no GPU and no account needed. PostgreSQL 16 is optional.
 
-```text
-Stack Exchange API / cached HTML fallback
-        |
-        v
-scrape.py  --->  data/raw + data/cache
-        |
-        v
-ingest.py  --->  PostgreSQL  (SQLite fallback)
-        |             |
-        |             +--> engagement_daily
-        v
-analysis/  --->  TF-IDF + NMF topics, tag gaps, K-Means/DBSCAN segments,
-        |         robust-z + IsolationForest anomalies
-        v
-brief.py   --->  OpenAI briefs or deterministic offline template
-        |
-        v
-export.py  --->  star-schema CSVs + DAX + SQL views
-        |
-        v
-dashboard.py  --->  Streamlit executive dashboard (5 tabs)
-```
+![Dashboard](reports/screenshots/dashboard_overview.png)
 
-| Module | Responsibility |
+## Results
+
+From the 6,500 newest questions on 2026-11-05. The data is in `data/snapshot`, and CI rebuilds
+these numbers from it.
+
+<!-- results:start -->
+| | Result |
 |---|---|
-| `src/ctr/config.py` | Reads `DATABASE_URL`, `OPENAI_API_KEY`, site and page settings into a `Settings` dataclass. |
-| `src/ctr/models.py` | SQLAlchemy models for posts, answers, tags, authors and daily engagement. |
-| `src/ctr/db.py` | Engine creation, schema initialization, sessions and portable SQLite/PostgreSQL upserts. |
-| `src/ctr/scrape.py` | Polite cached Stack Exchange client, raw-payload replay, timestamp/HTML normalization and HTML fallback parser. |
-| `src/ctr/ingest.py` | Normalizes posts/answers, upserts entities, rebuilds daily engagement and writes ingest statistics. |
-| `src/ctr/cli.py` | `ingest`, `analyze`, `brief`, `export` and `dashboard` commands. |
-| `src/ctr/analysis/topics.py` | TF-IDF, week-over-week trending terms, NMF topic selection by reconstruction-error elbow. |
-| `src/ctr/analysis/content_gap.py` | Tag-level demand, answer supply and ranked content-gap backlog. |
-| `src/ctr/analysis/segments.py` | Author feature matrix, silhouette-selected K-Means, DBSCAN comparison and human segment labels. |
-| `src/ctr/analysis/anomaly.py` | 28-day rolling median/MAD flags, IsolationForest comparison and precision/recall agreement. |
-| `src/ctr/analysis/pipeline.py` | Loads the warehouse, runs all four analyses and writes report artifacts. |
-| `src/ctr/brief.py` | Prompt construction, OpenAI briefs with token cap/retry, deterministic fallback and response cache. |
-| `src/ctr/export.py` | Writes the six-table star schema, Power BI measures and PostgreSQL views. |
-| `src/ctr/dashboard.py` | Five-tab Streamlit dashboard over database/export artifacts. |
+| Data | 6,500 questions, 7,828 answers, 5,025 authors, 1,204 tags, 2024-09-23 to 2026-11-05 |
+| Rising or falling terms, week over week | 0 of 89 after correction (20 posts, then 22). The largest rise, “effects”, went from 1 to 7 posts: p = 0.047, corrected q = 1.00 |
+| The same over 28 days | 0 of 670 after correction (85 posts, then 83) |
+| Largest content gaps | lasso (47% answered), difference-in-difference (30% answered), classification (46% answered) |
+| NMF topics | 9 |
+| K-Means silhouette | 0.394 with 8 clusters on every author; 0.399 without DBSCAN's noise points |
+| DBSCAN silhouette | 0.826 with 2 clusters on every author; 0.836 without its 48 noise points (1.0%) |
+| Author segments | 246 answerer, 9 asker, 5 champion, 4,765 occasional |
+| Unusual days | 47 by robust z-score, 24 by IsolationForest, 8 by both (13% agreement) |
+| Topic briefs | 9 of 9 written by Qwen/Qwen2.5-7B-Instruct |
+| SQLite and PostgreSQL | 19 output files compared, 0 differences; whole pipeline 13.6 s and 14.5 s |
+<!-- results:end -->
 
-## Data
+What they say:
 
-The measured build used the public **Cross Validated** community
-(`stats.stackexchange.com`, Stack Exchange site slug `stats`):
-
-- Source: Stack Exchange API 2.3 questions with `filter=withbody`, plus answers in the same creation window.
-- Date range: **2024-09-23 to 2026-11-05** (774 calendar days, 773 days with engagement).
-- Posts: **6,500**.
-- Answers: **7,828**.
-- Authors: **5,025**.
-- Tags: **1,204**.
-- Post-tag links: **21,153**.
-- Daily engagement rows: **773**.
-- Raw API pages: **65 question pages** and **79 answer pages**.
-
-The full raw dump stays untracked. `data/sample/posts_sample.json` (200 posts) and
-`data/sample/answers_sample.json` (184 answers) are committed, and
-`python -m ctr.cli ingest --offline` replays `data/raw` when it exists or falls back to the
-committed sample, so CI and a fresh checkout run without network access. The sample is
-drawn from the most recent 200 posts and is not a substitute for the full measured dataset.
-
-## How to run
-
-```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
-cp .env.example .env
-```
-
-Set `DATABASE_URL` to a PostgreSQL URL when you want the Postgres path. The default is
-`sqlite:///data/community.db`. Never commit `.env`; `OPENAI_API_KEY` is read from the
-environment only.
-
-```bash
-python -m ctr.cli ingest             # live API, cached and saved under data/raw
-python -m ctr.cli ingest --offline   # raw replay, or committed sample if raw is absent
-python -m ctr.cli analyze
-python -m ctr.cli brief              # OpenAI if configured, template fallback otherwise
-python -m ctr.cli export
-streamlit run src/ctr/dashboard.py
-```
-
-PostgreSQL:
-
-```bash
-createdb community
-psql "$DATABASE_URL" -f sql/schema.sql
-DATABASE_URL=postgresql+psycopg2://user:pass@localhost/community python -m ctr.cli ingest
-```
-
-Power BI: import `exports/dim_topic.csv`, `dim_author.csv`, `dim_date.csv`,
-`fact_post.csv`, `fact_engagement_daily.csv` and `fact_anomaly.csv`, then relate
-`topic_id`, `author_id` and `date_key`. The exact DAX measures are in
-`exports/powerbi_measures.md`; equivalent PostgreSQL views are in `sql/views.sql`.
-
-### Make targets
-
-```bash
-make setup       # create .venv and install pinned dependencies
-make all         # ingest --offline, analyze, brief, export
-make test        # pytest with the 85% coverage gate
-make lint        # ruff
-make dashboard   # streamlit run src/ctr/dashboard.py
-```
-
-`make all` works from a clean checkout: with no `data/raw` present it replays the
-committed sample, and with raw pages present it replays the full measured dataset. The
-scheduled-run design, cron example and weekly GitHub Actions workflow are in
-`scripts/schedule.md`, `scripts/cron.example` and `.github/workflows/scheduled-scrape.yml`.
-
-
-## Results (measured)
-
-All values below come from the committed artifacts in `reports/` and `exports/`, generated
-from the full 6,500-post dataset.
-
-| Result | Measured value |
-|---|---|
-| Posts ingested | 6,500 |
-| Answers ingested | 7,828 |
-| Authors | 5,025 |
-| Tags | 1,204 |
-| Days of engagement history | 773 |
-| Chosen NMF topic count | 9 |
-| Top trending term | effects, +600.0% week over week |
-| Trending terms 2–5 | random effects +100.0%, statistical +500.0%, glmmtmb +100.0%, age +100.0% |
-| Top content gap | lasso: 47.2% answer rate, gap score 0.394 |
-| Content gaps 2–5 | difference-in-difference (30.0%, 0.385), classification (46.4%, 0.378), distributions (56.4%, 0.364), mgcv (55.7%, 0.364) |
-| K-Means clusters / silhouette | 8 / 0.394 |
-| DBSCAN silhouette | 0.838 |
-| Segment sizes | 4,765 lurker, 246 answerer, 9 asker, 5 champion |
-| Anomalies | 82 metric-day rows across 63 days |
-| IsolationForest vs robust-z | precision 0.333, recall 0.170 |
-| Tests | 45 passed |
-| Coverage on `src/ctr` excluding `dashboard.py` | 86.18% |
-| Full offline pipeline wall-clock (`ingest` → `analyze` → `brief` → `export`) | 33.92 seconds |
-| Clean-checkout `make all` wall-clock (sample fallback) | 18.18 seconds |
-
-Trending terms are ranked by the week-over-week two-proportion z-score. A `+100.0%` change
-means the term had no occurrences in the prior complete week. `+600.0%` means it moved from
-one prior-week post to seven current-week posts.
-
-![Dashboard overview](reports/screenshots/dashboard_overview.png)
+- **There is no trend to report.** The site gets about 20 questions a week, too few to separate a
+  rising term from chance. An earlier version called "effects" a +600% trend. That was 1 post
+  growing to 7, the largest of the many changes it compared.
+- **The community is shrinking.** It had 539 questions in November 2024 and 86 in October 2026.
+- **DBSCAN's high silhouette is not a better segmentation.** It puts almost everyone in one
+  cluster. K-Means scores lower on the same points but separates the few people who answer most
+  questions from the many who ask once.
 
 ![Content gaps](reports/screenshots/dashboard_gaps.png)
 
-One generated brief, verbatim:
+## How it works
 
-> distribution / probability / random is a recurring community topic with 1289 posts and 58% of them answered. Question volume fell week over week, and the typical post receives 155 views. Program owners should commission a short plain-language explainer and ask two experienced volunteers to watch new questions on it.
+```text
+Stack Exchange API -> scrape -> PostgreSQL or SQLite -> analyze -> brief -> export -> dashboard
+```
 
-The full set is in `reports/topic_briefs.md`. It was generated with the deterministic
-offline template because no `OPENAI_API_KEY` was present in this build. With a key set, the
-same pipeline uses `gpt-4o-mini`, caps output at 180 tokens, retries once, and caches results
-in `data/cache/briefs.json`.
+- **Trends** (`analysis/topics.py`): compares the last seven full days with the seven before.
+  Each term with at least five posts gets a Fisher exact test, and all of them together a
+  Benjamini-Hochberg correction. A term that had no posts before is "new", without a percentage.
+- **Topics**: TF-IDF and NMF. The number of topics is the elbow of the reconstruction error.
+- **Content gaps** (`analysis/content_gap.py`): tags with many posts and views but few answers.
+  "Answered" is Stack Exchange's definition: an accepted or upvoted answer.
+- **Segments** (`analysis/segments.py`): K-Means on eight activity features, and DBSCAN scored on
+  the same points.
+- **Unusual days** (`analysis/anomaly.py`): a 28-day median with a robust z-score, and an
+  IsolationForest.
+- **Briefs** (`brief.py`): the model writes what a topic is about and one action. It may not
+  write figures: the sentence with the numbers is filled in from `reports/topic_stats.csv`. A
+  draft with an amount or a trend in it is sent back, and a fixed template is used if four fail.
+  Each brief in [topic_briefs.md](reports/topic_briefs.md) names its author.
 
-## Limitations and next steps
+## Run it
 
-- **Scraping rate limits.** The anonymous Stack Exchange API caps page depth at 25 and the
-  daily request quota is limited. The client handles this by restating with `todate` windows,
-  caching every request and enforcing a one-second delay. Larger collections need an API key,
-  a queue and incremental date-window scheduling.
-- **Single-site scope.** Results describe Cross Validated only. Tag vocabularies, answer
-  culture and moderation rules differ across communities, so the same dashboard should not be
-  read as a cross-platform benchmark without running the pipeline per site.
-- **Observed participants only.** Authors are people who asked or answered in the scrape
-  window. Silent lurkers cannot be counted from this API; the “lurker” segment means
-  low-activity one-question participants, not zero-activity visitors.
-- **Topic-model stability.** NMF is seeded and the k is chosen by a reconstruction-error
-  elbow, but small weekly volumes make short-window keyword rankings noisy and k can shift
-  when the scrape window moves. Topic labels should be reviewed by a domain owner before
-  program decisions.
-- **What changes at 3M users.** Ingestion becomes an incremental stream with deduplication
-  and backfill jobs; analytics move from a single process to partitioned/columnar storage;
-  clustering and topic fitting need sampled or distributed implementations; caching,
-  quota management and moderation/bot filtering become first-class concerns; dashboard
-  queries need pre-aggregated marts and row-level access controls.
+```bash
+make setup
+make all         # committed dataset: ingest, analyze, brief, export
+make dashboard
+make test lint
+make verify      # rebuild everything and compare it with the committed results
+make refresh     # scrape the newest posts instead
+```
+
+On PostgreSQL:
+
+```bash
+docker run -d --name ctr -e POSTGRES_PASSWORD=ctr -e POSTGRES_DB=community -p 5436:5432 postgres:16
+.venv/bin/python scripts/verify_results.py \
+  --postgres postgresql+psycopg2://postgres:ctr@localhost:5436/community
+```
+
+Set `DATABASE_URL` to use it for everything else. `.env.example` lists the other settings,
+including a fixed scrape window (`SCRAPE_FROM`, `SCRAPE_TO`) and the language model: any server
+with an OpenAI-compatible API works. The committed briefs came from Qwen2.5-7B-Instruct on a
+rented GPU.
+
+A [weekly GitHub job](.github/workflows/scheduled-scrape.yml) scrapes the live API and stops if
+the row counts or the newest date look wrong. [SQL_EXAMPLES.md](SQL_EXAMPLES.md) has five queries
+for analysts, and `exports/` has a star schema with DAX measures.
+
+## What is checked, and what is not
+
+- Checked in CI: all results rebuild from the committed data, and SQLite and PostgreSQL give the
+  same files. The trend test finds a planted rise and rarely finds one in random data.
+- Checked in CI: the figures in every brief match the data, and this page matches the reports.
+- Not checked: whether the briefs' prose and advice are good. No person has reviewed them.
+- Not checked: which unusual days are real events. No day is labelled, so the table shows only
+  how far two methods agree.
+- Not checked: the export and its DAX measures in Power BI itself.
+
+## Limitations
+
+- Votes, views and answers keep changing on the live site. A new scrape of the same dates gives
+  slightly different numbers, which is why the data is committed.
+- New posts have had less time to collect views and answers, so recent days and new tags look
+  weaker than they are.
+- Only people who post are visible. Readers who never post are not in the data.
+- The K-Means score picks eight clusters, one of them a single author. The four segment names are
+  fixed rules on top of those clusters.
+- One community only. The thresholds were not tuned or tested on another site.
+
+## What I learned
+
+- A percentage change on tiny counts is not a finding. Correcting for the number of terms tested
+  removed every trend I had been reporting.
+- My "weekly" windows ended at midnight at the start of the last day, so each one silently missed
+  a day. A test that counts the hours in a window catches this.
+- Checking that a model's numbers are real is not enough. One draft passed that check and still
+  said "only 3 out of 485 posts were answered", when 3 was the number of posts that week. I
+  stopped asking the model for figures.
+- A silhouette score that leaves out the noise points cannot be compared with one that keeps
+  them.
+- Running the same pipeline on two databases and comparing the files showed differences that
+  equal row counts had hidden.
+
+## Data licence
+
+The questions and answers in `data/` are by Cross Validated contributors under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each row has its author's name,
+and each question its link.

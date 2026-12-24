@@ -21,7 +21,13 @@ from ctr.analysis.segments import (
     build_author_features,
     cluster_authors,
 )
-from ctr.analysis.topics import rank_trending, topic_model
+from ctr.analysis.topics import (
+    change_label,
+    exact_p_value,
+    rank_trending,
+    topic_model,
+    window_masks,
+)
 from ctr.config import Settings
 from ctr.db import get_engine
 from ctr.models import Answer, EngagementDaily, Post, PostTag, Tag
@@ -56,7 +62,7 @@ def load_analysis_data(engine: Engine) -> AnalysisData:
                 Post.accepted_answer_id,
                 Post.url,
                 Post.source_site,
-            ),
+            ).order_by(Post.id),
             connection,
         )
         tag_rows = pd.read_sql_query(
@@ -79,7 +85,7 @@ def load_analysis_data(engine: Engine) -> AnalysisData:
                 Answer.created_at,
                 Answer.score,
                 Answer.is_accepted,
-            ),
+            ).order_by(Answer.id),
             connection,
         )
         daily = pd.read_sql_query(
@@ -90,14 +96,14 @@ def load_analysis_data(engine: Engine) -> AnalysisData:
                 EngagementDaily.unique_authors,
                 EngagementDaily.answered_count,
                 EngagementDaily.total_views,
-            ),
+            ).order_by(EngagementDaily.day),
             connection,
         )
 
     posts["created_at"] = pd.to_datetime(posts["created_at"], utc=True, errors="coerce")
     posts["is_answered"] = posts["is_answered"].fillna(False).astype(bool)
     if not tag_rows.empty:
-        grouped_tags = tag_rows.groupby("post_id")["name"].apply(list)
+        grouped_tags = tag_rows.groupby("post_id")["name"].apply(sorted)
         posts["tags"] = posts["id"].map(grouped_tags)
         posts["tags"] = posts["tags"].apply(lambda value: value if isinstance(value, list) else [])
     else:
@@ -145,6 +151,38 @@ def _records(frame: pd.DataFrame, limit: int | None = None) -> list[dict[str, An
     ]
 
 
+def topic_stats(
+    posts: pd.DataFrame, topics: pd.DataFrame, assignments: pd.DataFrame
+) -> pd.DataFrame:
+    """One row of facts per NMF topic: the only numbers a brief may use."""
+    merged = posts.merge(assignments[["id", "topic"]], on="id", how="inner")
+    in_current, in_prior = window_masks(merged["created_at"])
+    n_current, n_prior = int(in_current.sum()), int(in_prior.sum())
+    rows = []
+    for topic_id, group in merged.groupby("topic"):
+        terms = topics[topics["topic"] == topic_id].sort_values("rank")["term"].astype(str)
+        current = int(in_current[group.index].sum())
+        prior = int(in_prior[group.index].sum())
+        rows.append(
+            {
+                "topic": int(topic_id),
+                "label": " / ".join(terms[:3]) or f"Topic {int(topic_id) + 1}",
+                "terms": ", ".join(terms[:10]),
+                "posts": len(group),
+                "current_count": current,
+                "prior_count": prior,
+                "change": change_label(current, prior),
+                "p_value": exact_p_value(current, prior, n_current, n_prior),
+                "answer_rate": float(group["is_answered"].mean()),
+                "median_views": float(group["view_count"].median()),
+            }
+        )
+    stats = pd.DataFrame(rows)
+    demand = (stats["posts"].rank(pct=True) + stats["median_views"].rank(pct=True)) / 2.0
+    stats["gap_score"] = demand * (1.0 - stats["answer_rate"])
+    return stats
+
+
 def _write_segment_profile(segments: pd.DataFrame, path: Path) -> None:
     rows = []
     for segment, group in segments.groupby("segment", sort=True):
@@ -174,7 +212,8 @@ def _summary(
     date_min = data.posts["created_at"].min()
     date_max = data.posts["created_at"].max()
     trending_text = "\n".join(
-        f"{record['term']} ({record['pct_change']:+.1f}%)"
+        f"{record['term']} ({record['prior_count']} to {record['current_count']}, "
+        f"q={record['q_value']:.2f})"
         for record in _records(trending, 5)
     )
     gaps_text = "\n".join(
@@ -182,7 +221,6 @@ def _summary(
         for record in _records(gaps, 5)
     )
     kmeans_silhouette = segment_metrics.get("kmeans_silhouette")
-    dbscan_silhouette = segment_metrics.get("dbscan_silhouette")
     rows = [
         ["Posts analyzed", f"{len(data.posts):,}"],
         ["Answers analyzed", f"{len(data.answers):,}"],
@@ -191,17 +229,16 @@ def _summary(
             f"{date_min.date().isoformat()} to {date_max.date().isoformat()}",
         ],
         ["Chosen NMF k", chosen_k],
-        ["Top 5 trending terms", trending_text],
+        ["Top 5 rising terms", trending_text],
+        ["Rises or falls that survive correction", int(trending["significant"].sum())],
         ["Top 5 content gaps", gaps_text],
         [
             "K-Means k + silhouette",
             f"{segment_metrics.get('kmeans_k')} / "
             f"{kmeans_silhouette:.3f}" if kmeans_silhouette is not None else "n/a",
         ],
-        [
-            "DBSCAN silhouette",
-            f"{dbscan_silhouette:.3f}" if dbscan_silhouette is not None else "n/a",
-        ],
+        ["DBSCAN silhouette, every point", segment_metrics["dbscan_silhouette_all_points"]],
+        ["DBSCAN noise share", segment_metrics["dbscan_noise_share"]],
         [
             "Anomalies found",
             f"{anomaly_metrics.get('anomaly_count')} rows over "
@@ -224,10 +261,16 @@ def run_analysis(settings: Settings) -> str:
 
     trending = rank_trending(data.posts, window_days=7)
     trending.head(100).to_csv(reports / "trending_topics.csv", index=False)
+    monthly = rank_trending(data.posts, window_days=28)
+    monthly.head(100).to_csv(reports / "trending_topics_28d.csv", index=False)
     topics, assignments = topic_model(data.posts)
     chosen_k = int(topics.attrs.get("k", 0))
     topics.to_csv(reports / "topics.csv", index=False)
     assignments.to_csv(reports / "topic_assignments.csv", index=False)
+    if not topics.empty:
+        topic_stats(data.posts, topics, assignments).to_csv(
+            reports / "topic_stats.csv", index=False
+        )
 
     min_posts = 10 if len(data.posts) >= 1000 else 2
     gaps = gap_score(data.posts, min_posts=min_posts)
@@ -249,7 +292,6 @@ def run_analysis(settings: Settings) -> str:
         for topic, group in topics.groupby("topic")
     } if not topics.empty else {}
     metrics: dict[str, Any] = {
-        "generated_at": pd.Timestamp.now(tz="UTC").isoformat(),
         "posts_analyzed": len(data.posts),
         "answers_analyzed": len(data.answers),
         "authors_analyzed": len(author_features),
@@ -262,24 +304,31 @@ def run_analysis(settings: Settings) -> str:
             topics.attrs.get("reconstruction_error")
         ),
         "topic_top_terms": top_terms,
-        "trending_top_terms": _records(trending, 5),
+        "trending": {
+            f"{days}_days": {
+                "posts_current": frame.attrs.get("posts_current", 0),
+                "posts_prior": frame.attrs.get("posts_prior", 0),
+                "terms_tested": len(frame),
+                "significant": int(frame["significant"].sum()),
+                "top": _records(frame, 5),
+            }
+            for days, frame in ((7, trending), (28, monthly))
+        },
         "content_gaps_top": _records(gaps, 5),
-        "kmeans_k": segment_metrics.get("kmeans_k"),
-        "kmeans_silhouette": _json_safe(segment_metrics.get("kmeans_silhouette")),
-        "dbscan_silhouette": _json_safe(segment_metrics.get("dbscan_silhouette")),
-        "dbscan_clusters": segment_metrics.get("dbscan_clusters"),
+        **_json_safe(segment_metrics),
         "segment_sizes": {str(key): int(value) for key, value in segment_sizes.items()},
-        "anomaly_count": anomaly_metrics.get("anomaly_count"),
-        "anomaly_days": anomaly_metrics.get("anomaly_days"),
-        "robust_z_days": anomaly_metrics.get("robust_z_days"),
-        "isolation_forest_days": anomaly_metrics.get("isolation_forest_days"),
-        "iforest_precision": _json_safe(anomaly_metrics.get("iforest_precision")),
-        "iforest_recall": _json_safe(anomaly_metrics.get("iforest_recall")),
-        "analysis_seconds": round(time.perf_counter() - started, 2),
+        **_json_safe(anomaly_metrics),
     }
     (reports / "metrics.json").write_text(
         json.dumps(_json_safe(metrics), indent=2), encoding="utf-8"
     )
     summary = _summary(data, chosen_k, trending, gaps, segment_metrics, anomaly_metrics)
-    logger.info("Wrote analytics artifacts to %s in %.1fs", reports, metrics["analysis_seconds"])
+    run = {
+        "generated_at": pd.Timestamp.now(tz="UTC").isoformat(),
+        "database": engine.dialect.name,
+        "analysis_seconds": round(time.perf_counter() - started, 2),
+    }
+    # Kept apart from metrics.json, which is identical whenever the data is.
+    (reports / "run_info.json").write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+    logger.info("Wrote analytics artifacts to %s in %.1fs", reports, run["analysis_seconds"])
     return summary

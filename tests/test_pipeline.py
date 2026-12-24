@@ -34,5 +34,15 @@ def test_analysis_pipeline_on_sample(settings) -> None:
         "topics.csv",
         "topic_assignments.csv",
         "trending_topics.csv",
+        "trending_topics_28d.csv",
+        "topic_stats.csv",
     ):
         assert (settings.reports_dir / name).exists()
+
+
+def test_metrics_do_not_depend_on_when_they_were_made(settings) -> None:
+    run_ingest(settings, offline=True, sample_path=SAMPLE_POSTS, write_stats=False)
+    run_analysis(settings)
+    first = (settings.reports_dir / "metrics.json").read_bytes()
+    run_analysis(settings)
+    assert (settings.reports_dir / "metrics.json").read_bytes() == first

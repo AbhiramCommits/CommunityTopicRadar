@@ -1,0 +1,22 @@
+{
+  "source": "https://api.stackexchange.com/2.3",
+  "site": "stats",
+  "fetched_at": "2026-11-06T03:32:36.682071+00:00",
+  "license": "CC BY-SA 4.0",
+  "files": {
+    "questions": {
+      "file": "questions.jsonl.gz",
+      "rows": 6500,
+      "first": "2024-09-23T12:12:22+00:00",
+      "last": "2026-11-05T18:19:14+00:00",
+      "sha256": "4e8d634844dcfae6f03c091e7ede42f490154195fd5200939ddf443c79911eff"
+    },
+    "answers": {
+      "file": "answers.jsonl.gz",
+      "rows": 7828,
+      "first": "2024-09-23T14:10:54+00:00",
+      "last": "2026-11-05T19:37:02+00:00",
+      "sha256": "9417925d62218ac52afa4e96c652f887c7afa6d727d76058293394cee9988d7d"
+    }
+  }
+}

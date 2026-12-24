@@ -70,7 +70,7 @@ def parse_question(raw: dict[str, Any], site: str | None = None) -> dict[str, An
     owner = raw.get("owner") or {}
     author_name = owner.get("display_name") or "anonymous"
     author_id = owner.get("user_id") or _synthetic_author_id(author_name)
-    source_site = site or raw.get("source_site") or "datascience"
+    source_site = site or raw.get("source_site") or "stats"
     question_id = raw.get("question_id", raw.get("id"))
     if question_id is None:
         raise ValueError("Question payload has no question_id")
@@ -113,7 +113,7 @@ def parse_answer(raw: dict[str, Any], site: str | None = None) -> dict[str, Any]
         "created_at": _utc_datetime(raw.get("creation_date")),
         "score": int(raw.get("score") or 0),
         "is_accepted": bool(raw.get("is_accepted", False)),
-        "source_site": site or raw.get("source_site") or "datascience",
+        "source_site": site or raw.get("source_site") or "stats",
     }
 
 
@@ -285,7 +285,7 @@ class StackExchangeClient:
 
     def __init__(
         self,
-        site: str = "datascience",
+        site: str = "stats",
         page_size: int = 100,
         delay: float = 1.0,
         cache_dir: Path | str = Path("data/cache"),
@@ -295,6 +295,7 @@ class StackExchangeClient:
         timeout: float = 30.0,
         max_tries: int = 4,
         raw_namespace: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self.site = site
         self.page_size = page_size
@@ -306,6 +307,7 @@ class StackExchangeClient:
         self.timeout = timeout
         self.max_tries = max_tries
         self.raw_namespace = raw_namespace or site
+        self.api_key = api_key
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -373,7 +375,8 @@ class StackExchangeClient:
             try:
                 response = self.session.get(
                     base_url,
-                    params=params,
+                    # The key raises the daily quota. It never reaches the cache or manifest.
+                    params={**params, "key": self.api_key} if self.api_key else params,
                     timeout=self.timeout,
                     headers={"User-Agent": "CommunityTopicRadar/0.1"},
                 )
@@ -403,13 +406,20 @@ class StackExchangeClient:
             f"API request failed after {self.max_tries} attempts: {url}"
         ) from last_error
 
-    def fetch_questions(self, pages: int) -> Iterator[list[dict[str, Any]]]:
-        """Yield pages of raw questions, continuing past the 25-page API cap."""
+    def fetch_questions(
+        self,
+        pages: int | None,
+        fromdate: int | None = None,
+        todate: int | None = None,
+    ) -> Iterator[list[dict[str, Any]]]:
+        """Yield pages of raw questions, continuing past the 25-page API cap.
+
+        ``pages=None`` reads everything between ``fromdate`` and ``todate``.
+        """
         fetched = 0
         page = 1
-        todate: int | None = None
         base_url = f"{API_ROOT}/questions"
-        while fetched < pages:
+        while pages is None or fetched < pages:
             params: dict[str, Any] = {
                 "order": "desc",
                 "sort": "creation",
@@ -418,6 +428,8 @@ class StackExchangeClient:
                 "pagesize": self.page_size,
                 "page": page,
             }
+            if fromdate is not None:
+                params["fromdate"] = fromdate
             if todate is not None:
                 params["todate"] = todate
             payload = self._request(base_url, params)
@@ -432,7 +444,8 @@ class StackExchangeClient:
             if page >= MAX_API_PAGE:
                 if not timestamps:
                     break
-                todate = min(timestamps) - 1
+                # Same second again: another post may share it, and ids are de-duplicated.
+                todate = min(timestamps)
                 page = 1
             else:
                 page += 1
@@ -476,7 +489,7 @@ class StackExchangeClient:
             if page >= MAX_API_PAGE:
                 if not timestamps:
                     break
-                window_end = min(timestamps) - 1
+                window_end = min(timestamps)
                 page = 1
             else:
                 page += 1

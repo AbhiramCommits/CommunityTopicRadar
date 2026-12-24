@@ -1,5 +1,4 @@
 {
-  "generated_at": "2026-11-06T03:53:07.331918+00:00",
   "posts_analyzed": 6500,
   "answers_analyzed": 7828,
   "authors_analyzed": 5025,
@@ -74,53 +73,144 @@
       "group"
     ]
   },
-  "trending_top_terms": [
-    {
-      "term": "effects",
-      "current_count": 7,
-      "prior_count": 1,
-      "delta": 6,
-      "pct_change": 600.0,
-      "z_score": 2.061769351101829,
-      "kind": "keyword"
+  "trending": {
+    "7_days": {
+      "posts_current": 22,
+      "posts_prior": 20,
+      "terms_tested": 89,
+      "significant": 0,
+      "top": [
+        {
+          "term": "effects",
+          "kind": "keyword",
+          "current_count": 7,
+          "prior_count": 1,
+          "delta": 6,
+          "change": "+600%",
+          "z_score": 2.210527195327717,
+          "p_value": 0.04712404712404711,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "estimate",
+          "kind": "keyword",
+          "current_count": 7,
+          "prior_count": 2,
+          "delta": 5,
+          "change": "+250%",
+          "z_score": 1.721041391447161,
+          "p_value": 0.13488159829623245,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "statistical",
+          "kind": "keyword",
+          "current_count": 7,
+          "prior_count": 2,
+          "delta": 5,
+          "change": "+250%",
+          "z_score": 1.721041391447161,
+          "p_value": 0.13488159829623245,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "linear",
+          "kind": "keyword",
+          "current_count": 5,
+          "prior_count": 1,
+          "delta": 4,
+          "change": "+400%",
+          "z_score": 1.6397061821059171,
+          "p_value": 0.18703412605851633,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "variance",
+          "kind": "keyword",
+          "current_count": 5,
+          "prior_count": 1,
+          "delta": 4,
+          "change": "+400%",
+          "z_score": 1.6397061821059171,
+          "p_value": 0.18703412605851633,
+          "q_value": 1.0,
+          "significant": false
+        }
+      ]
     },
-    {
-      "term": "random effects",
-      "current_count": 4,
-      "prior_count": 0,
-      "delta": 4,
-      "pct_change": 100.0,
-      "z_score": 1.8973665961010278,
-      "kind": "keyword"
-    },
-    {
-      "term": "statistical",
-      "current_count": 6,
-      "prior_count": 1,
-      "delta": 5,
-      "pct_change": 500.0,
-      "z_score": 1.7891297386368816,
-      "kind": "keyword"
-    },
-    {
-      "term": "glmmtmb",
-      "current_count": 3,
-      "prior_count": 0,
-      "delta": 3,
-      "pct_change": 100.0,
-      "z_score": 1.6180796699117812,
-      "kind": "tag"
-    },
-    {
-      "term": "age",
-      "current_count": 3,
-      "prior_count": 0,
-      "delta": 3,
-      "pct_change": 100.0,
-      "z_score": 1.6180796699117812,
-      "kind": "keyword"
+    "28_days": {
+      "posts_current": 83,
+      "posts_prior": 85,
+      "terms_tested": 670,
+      "significant": 0,
+      "top": [
+        {
+          "term": "included",
+          "kind": "keyword",
+          "current_count": 10,
+          "prior_count": 1,
+          "delta": 9,
+          "change": "+900%",
+          "z_score": 2.848100611086219,
+          "p_value": 0.004526703298335964,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "setting",
+          "kind": "keyword",
+          "current_count": 7,
+          "prior_count": 0,
+          "delta": 7,
+          "change": "new",
+          "z_score": 2.7350239866294497,
+          "p_value": 0.006288037422088337,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "multiple-comparisons",
+          "kind": "tag",
+          "current_count": 8,
+          "prior_count": 1,
+          "delta": 7,
+          "change": "+700%",
+          "z_score": 2.4353458545528723,
+          "p_value": 0.017326277027167325,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "tests",
+          "kind": "keyword",
+          "current_count": 13,
+          "prior_count": 4,
+          "delta": 9,
+          "change": "+225%",
+          "z_score": 2.3543590285530094,
+          "p_value": 0.021834618164015232,
+          "q_value": 1.0,
+          "significant": false
+        },
+        {
+          "term": "approximation",
+          "kind": "keyword",
+          "current_count": 5,
+          "prior_count": 0,
+          "delta": 5,
+          "change": "new",
+          "z_score": 2.29729230301531,
+          "p_value": 0.027646006687922862,
+          "q_value": 1.0,
+          "significant": false
+        }
+      ]
     }
-  ],
+  },
   "content_gaps_top": [
     {
       "topic": "lasso",
@@ -180,19 +270,23 @@
   ],
   "kmeans_k": 8,
   "kmeans_silhouette": 0.39401510142541873,
-  "dbscan_silhouette": 0.8377394745102209,
+  "dbscan_eps": 2.2,
   "dbscan_clusters": 2,
+  "dbscan_noise": 48,
+  "dbscan_noise_share": 0.00955223880597015,
+  "dbscan_silhouette_all_points": 0.8259710055112388,
+  "dbscan_silhouette_clustered_points": 0.836155219456517,
+  "kmeans_silhouette_clustered_points": 0.398656051867612,
   "segment_sizes": {
     "answerer": 246,
     "asker": 9,
     "champion": 5,
-    "lurker": 4765
+    "occasional": 4765
   },
   "anomaly_count": 82,
   "anomaly_days": 63,
   "robust_z_days": 47,
   "isolation_forest_days": 24,
-  "iforest_precision": 0.3333333333333333,
-  "iforest_recall": 0.1702127659574468,
-  "analysis_seconds": 19.25
+  "flagged_by_both_days": 8,
+  "flag_agreement": 0.12698412698412698
 }

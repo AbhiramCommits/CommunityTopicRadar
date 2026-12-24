@@ -25,10 +25,18 @@ jobs:
       - name: Test with coverage
         run: pytest --cov=src/ctr --cov-report=term-missing --cov-fail-under=85
 
-  end-to-end-smoke:
+  rebuild:
+    # Rebuilds every report from the committed dataset, on SQLite and on PostgreSQL.
     runs-on: ubuntu-latest
-    env:
-      OPENAI_API_KEY: ""
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: community
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,16 +47,11 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -e .
-      - name: Run the offline pipeline on the committed sample
+      - name: Compare with the committed results, and SQLite with PostgreSQL
+        run: >
+          python scripts/verify_results.py
+          --postgres postgresql+psycopg2://postgres:ci@localhost:5432/community
+      - name: Check the committed briefs and the README table
         run: |
-          python -m ctr.cli ingest --offline
-          python -m ctr.cli analyze
-          python -m ctr.cli brief
-          python -m ctr.cli export
-      - name: Upload generated reports
-        uses: actions/upload-artifact@v4
-        with:
-          name: sample-pipeline-artifacts
-          path: |
-            reports/
-            exports/
+          python -m ctr.cli brief --check
+          python scripts/readme_results.py --check

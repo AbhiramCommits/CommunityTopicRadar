@@ -104,12 +104,12 @@ def build_author_features(posts_df: pd.DataFrame, answers_df: pd.DataFrame) -> p
 
 
 def label_segments(centroids: pd.DataFrame) -> list[str]:
-    """Map cluster centroids to lurker/asker/answerer/champion names.
+    """Map cluster centroids to occasional/asker/answerer/champion names.
 
     The champion is the cluster with the strongest answer activity. Other
     clusters are labelled by their mix of answering and asking: contributors
     with meaningful answer activity are answerers, multi-question authors are
-    askers, and low-activity one-question clusters are lurkers.
+    askers, and low-activity one-question clusters are occasional members.
     """
     centroids = centroids.copy()
     if centroids.empty:
@@ -120,7 +120,7 @@ def label_segments(centroids: pd.DataFrame) -> list[str]:
             return ["champion"]
         if row.get("posts_asked", 0) >= 2:
             return ["asker"]
-        return ["lurker"]
+        return ["occasional"]
 
     answer_index = (
         centroids["answers_given"]
@@ -139,37 +139,54 @@ def label_segments(centroids: pd.DataFrame) -> list[str]:
         elif row["posts_asked"] >= 2:
             labels[cluster] = "asker"
         else:
-            labels[cluster] = "lurker"
+            labels[cluster] = "occasional"
     return [labels[cluster] for cluster in centroids.index]
 
 
-def _dbscan_silhouette(scaled: np.ndarray) -> tuple[float | None, int, int]:
-    best_score: float | None = None
-    best_clusters = 0
-    best_noise = 0
+def _silhouette(scaled: np.ndarray, labels: np.ndarray) -> float | None:
+    if not 2 <= len(set(labels.tolist())) < len(labels):
+        return None
+    return float(silhouette_score(scaled, labels))
+
+
+def compare_dbscan(scaled: np.ndarray, kmeans_labels: np.ndarray) -> dict[str, float | int | None]:
+    """Score DBSCAN and K-Means on the same points.
+
+    DBSCAN leaves outliers unlabelled. A silhouette over only the points it kept looks
+    excellent because the hard points are gone, so K-Means is scored on that subset too, and
+    DBSCAN is also scored on every point with its noise counted as one more cluster. The
+    radius is chosen by the score on every point.
+    """
+    best: dict[str, float | int | None] = {
+        "dbscan_eps": None,
+        "dbscan_clusters": 0,
+        "dbscan_noise": 0,
+        "dbscan_noise_share": None,
+        "dbscan_silhouette_all_points": None,
+        "dbscan_silhouette_clustered_points": None,
+        "kmeans_silhouette_clustered_points": None,
+    }
     for eps in (0.6, 0.9, 1.2, 1.5, 1.8, 2.2):
         labels = DBSCAN(eps=eps, min_samples=5).fit_predict(scaled)
-        core_mask = labels != -1
-        clusters = set(labels[core_mask].tolist())
-        if len(clusters) < 2 or len(clusters) >= len(scaled) - 1:
+        kept = labels != -1
+        clusters = len(set(labels[kept].tolist()))
+        score = _silhouette(scaled, labels) if clusters >= 2 else None
+        if score is None:
             continue
-        if core_mask.sum() <= len(clusters):
-            continue
-        try:
-            score = float(silhouette_score(scaled[core_mask], labels[core_mask]))
-        except ValueError:
-            continue
-        if best_score is None or score > best_score:
-            best_score = score
-            best_clusters = len(clusters)
-            best_noise = int((~core_mask).sum())
-    logger.info(
-        "DBSCAN comparison: silhouette=%s clusters=%d noise=%d",
-        f"{best_score:.3f}" if best_score is not None else "n/a",
-        best_clusters,
-        best_noise,
-    )
-    return best_score, best_clusters, best_noise
+        previous = best["dbscan_silhouette_all_points"]
+        if previous is None or score > previous:
+            best = {
+                "dbscan_eps": eps,
+                "dbscan_clusters": clusters,
+                "dbscan_noise": int((~kept).sum()),
+                "dbscan_noise_share": float((~kept).mean()),
+                "dbscan_silhouette_all_points": score,
+                "dbscan_silhouette_clustered_points": _silhouette(scaled[kept], labels[kept]),
+                "kmeans_silhouette_clustered_points": _silhouette(
+                    scaled[kept], kmeans_labels[kept]
+                ),
+            }
+    return best
 
 
 def cluster_authors(
@@ -186,9 +203,6 @@ def cluster_authors(
         return features.copy(), {
             "kmeans_k": None,
             "kmeans_silhouette": None,
-            "dbscan_silhouette": None,
-            "dbscan_clusters": 0,
-            "dbscan_noise": 0,
         }
     scalar = StandardScaler()
     scaled = scalar.fit_transform(features[FEATURE_COLUMNS].to_numpy())
@@ -228,13 +242,10 @@ def cluster_authors(
     result["pca_x"] = components[:, 0]
     result["pca_y"] = components[:, 1]
 
-    dbscan_score, dbscan_clusters, dbscan_noise = _dbscan_silhouette(scaled)
     metrics: dict[str, float | int | None] = {
         "kmeans_k": int(best_k),
         "kmeans_silhouette": best_score,
-        "dbscan_silhouette": dbscan_score,
-        "dbscan_clusters": dbscan_clusters,
-        "dbscan_noise": dbscan_noise,
+        **compare_dbscan(scaled, best_labels),
     }
     logger.info("Selected K-Means k=%d silhouette=%.3f", best_k, best_score or 0.0)
     return result, metrics

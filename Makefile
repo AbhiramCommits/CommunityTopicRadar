@@ -4,7 +4,7 @@ PYTHON_VERSION ?= python3.11
 
 export PYTHONPATH := src
 
-.PHONY: setup ingest analyze brief export dashboard test lint all
+.PHONY: setup ingest scrape analyze brief export dashboard test lint verify all refresh
 
 .NOTPARALLEL:
 
@@ -15,7 +15,10 @@ setup:
 	$(PIP) install -e .
 
 ingest:
-	$(PYTHON) -m ctr.cli ingest --offline
+	$(PYTHON) -m ctr.cli ingest --snapshot
+
+scrape:
+	$(PYTHON) -m ctr.cli ingest
 
 analyze:
 	$(PYTHON) -m ctr.cli analyze
@@ -35,4 +38,12 @@ test:
 lint:
 	$(PYTHON) -m ruff check .
 
+verify:
+	$(PYTHON) scripts/verify_results.py
+
+# The committed dataset.
 all: ingest analyze brief export
+
+# The newest posts from the live API.
+refresh: scrape analyze brief export
+
