@@ -138,15 +138,21 @@ def _trending_tab() -> None:
         st.info("No trending analysis found. Run `python -m ctr.cli analyze`.")
         return
     top = trending.head(20).copy()
+    count = int(trending["significant"].sum())
+    st.caption(
+        f"{count} of {len(trending)} listed terms changed more than chance explains, after "
+        "correcting for the number of terms tested."
+    )
     fig = px.bar(
         top.sort_values("z_score"),
         x="z_score",
         y="term",
         color="kind",
         orientation="h",
-        title="Week-over-week movers by z-score",
-        hover_data=["current_count", "prior_count", "pct_change"],
+        title="Largest week-over-week rises",
+        hover_data=["current_count", "prior_count", "change", "q_value"],
     )
+    fig.update_layout(height=620)
     st.plotly_chart(fig, use_container_width=True)
     st.subheader("Trending table")
     st.dataframe(top, use_container_width=True)

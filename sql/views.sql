@@ -1,4 +1,5 @@
--- PostgreSQL views equivalent to the Power BI measures.
+-- PostgreSQL views for the measures in exports/powerbi_measures.md.
+-- v_content_gap_backlog uses the same formula as reports/content_gaps.csv.
 CREATE OR REPLACE VIEW v_monthly_active_authors AS
 SELECT
     DATE_TRUNC('month', created_at)::date AS month,
@@ -25,22 +26,22 @@ WITH weekly AS (
     GROUP BY 1, 2
 ),
 comparison AS (
+    -- Join on the date, because a topic has no row for a week without posts.
     SELECT
-        topic,
-        week,
-        posts,
-        LAG(posts) OVER (PARTITION BY topic ORDER BY week) AS prior_posts
-    FROM weekly
+        w.topic,
+        w.week,
+        w.posts,
+        COALESCE(p.posts, 0) AS prior_posts
+    FROM weekly AS w
+    LEFT JOIN weekly AS p ON p.topic = w.topic AND p.week = w.week - 7
 )
 SELECT
     topic,
     week,
     posts,
     prior_posts,
-    CASE
-        WHEN prior_posts > 0 THEN (posts - prior_posts)::numeric / prior_posts
-        ELSE NULL
-    END AS wow_growth
+    -- NULL means the topic is new that week: there is no base for a percentage.
+    (posts - prior_posts)::numeric / NULLIF(prior_posts, 0) AS wow_growth
 FROM comparison;
 
 CREATE OR REPLACE VIEW v_content_gap_backlog AS
@@ -54,14 +55,17 @@ WITH tag_stats AS (
     JOIN post_tags AS pt ON pt.post_id = p.id
     JOIN tags AS t ON t.id = pt.tag_id
     GROUP BY 1
+    HAVING COUNT(*) >= 10
 ),
 scored AS (
     SELECT
         *,
         (
-            PERCENT_RANK() OVER (ORDER BY posts)
-            + PERCENT_RANK() OVER (ORDER BY median_views)
-        ) / 2.0 AS demand_percentile
+            RANK() OVER (ORDER BY posts)
+            + (COUNT(*) OVER (PARTITION BY posts) - 1) / 2.0
+            + RANK() OVER (ORDER BY median_views)
+            + (COUNT(*) OVER (PARTITION BY median_views) - 1) / 2.0
+        ) / (2.0 * COUNT(*) OVER ()) AS demand_percentile
     FROM tag_stats
 )
 SELECT

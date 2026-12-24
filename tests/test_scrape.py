@@ -203,3 +203,20 @@ def test_fetch_for_settings_offline(tmp_path, settings, monkeypatch) -> None:
 def test_parse_question_rejects_missing_id() -> None:
     with pytest.raises(ValueError):
         parse_question({"title": "bad"})
+
+
+def test_api_key_is_sent_but_never_saved(tmp_path) -> None:
+    session = Mock()
+    session.get.return_value = _response(200, {"items": [1], "has_more": False})
+    client = StackExchangeClient(
+        site="stats",
+        delay=0,
+        cache_dir=tmp_path / "cache",
+        raw_dir=tmp_path / "raw",
+        session=session,
+        api_key="s3cret",
+    )
+    client._request("https://api.example.test/questions", {"site": "stats"})
+    assert session.get.call_args.kwargs["params"]["key"] == "s3cret"
+    for path in tmp_path.rglob("*.json"):
+        assert "s3cret" not in path.read_text() + path.name

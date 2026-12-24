@@ -1,0 +1,10 @@
+topic,label,terms,posts,current_count,prior_count,change,p_value,answer_rate,median_views,gap_score
+0,training / features / model,"training, features, model, validation, dataset, train, learning, set, feature, using",986,3,3,+0%,1.0,0.4685598377281947,126.5,0.29524453459544736
+1,distribution / probability / random,"distribution, probability, random, function, sim, mid, let, random variables, given, likelihood",1444,3,4,-25%,0.6908963372378006,0.5685595567867036,153.0,0.3355647891658972
+2,sample / size / mean,"sample, size, mean, sample size, confidence, standard, population, interval, deviation, standard deviation",625,4,0,new,0.10863932815152327,0.5952,151.0,0.17991111111111113
+3,fit / value / error,"fit, value, error, model, plot, na, frame, factor, glm, residuals",576,2,0,new,0.48896631823461084,0.6319444444444444,161.0,0.22492283950617284
+4,effects / effect / random,"effects, effect, random, mixed, model, fixed, random effects, fixed effects, linear mixed, mixed effects",639,3,4,-25%,0.6908963372378006,0.6291079812206573,143.0,0.16484089723526343
+5,test / tests / hypothesis,"test, tests, hypothesis, groups, group, significant, statistical, testing, difference, different",752,2,7,-71%,0.06221069635703781,0.6502659574468085,153.5,0.2525856973995272
+6,series / time series / time,"series, time series, time, stationary, arima, forecast, trend, forecasting, year, seasonal",317,2,0,new,0.48896631823461084,0.4479495268138801,115.0,0.061338941465124426
+7,regression / variable / linear,"regression, variable, linear, variables, linear regression, logistic, model, logistic regression, regression model, dependent",681,0,0,none,1.0,0.6372980910425844,162.0,0.3022515907978463
+8,survival / event / time,"survival, event, time, cox, treatment, hazard, age, analysis, patients, covariates",480,3,2,+50%,1.0,0.6541666666666667,155.0,0.17291666666666666

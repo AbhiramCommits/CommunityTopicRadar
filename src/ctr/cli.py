@@ -32,6 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="replay data/raw (or the committed sample) without network access",
     )
+    ingest.add_argument(
+        "--snapshot", action="store_true", help="load the committed full dataset (no network)"
+    )
     ingest.add_argument("--sample", type=Path, help="ingest a JSON sample instead")
     ingest.add_argument("--database-url", help="override DATABASE_URL for this command")
     ingest.set_defaults(handler=handle_ingest)
@@ -42,7 +45,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     brief = subparsers.add_parser("brief", help="generate plain-language topic briefs")
     brief.add_argument("--database-url", help="override DATABASE_URL for this command")
+    brief.add_argument(
+        "--check",
+        action="store_true",
+        help="check the committed briefs against reports/topic_stats.csv and write nothing",
+    )
     brief.set_defaults(handler=handle_brief)
+
+    snapshot = subparsers.add_parser(
+        "snapshot", help="rebuild data/snapshot from the raw pages of the last scrape"
+    )
+    snapshot.set_defaults(handler=handle_snapshot)
 
     export = subparsers.add_parser("export", help="write the Power BI star schema")
     export.add_argument("--database-url", help="override DATABASE_URL for this command")
@@ -65,6 +78,7 @@ def handle_ingest(args: argparse.Namespace) -> int:
     stats = run_ingest(
         settings,
         offline=args.offline,
+        snapshot=args.snapshot,
         sample_path=args.sample,
     )
     rows = [
@@ -96,11 +110,25 @@ def handle_analyze(args: argparse.Namespace) -> int:
 
 def handle_brief(args: argparse.Namespace) -> int:
     """Generate topic briefs (implemented in the briefing step)."""
-    from ctr.brief import run_briefs
+    from ctr.brief import check_briefs, run_briefs
 
     settings = _settings_with_override(args)
+    if args.check:
+        problems = check_briefs(settings)
+        print("\n".join(problems) or "Every brief matches reports/topic_stats.csv")
+        return 1 if problems else 0
     output = run_briefs(settings)
     print(f"Wrote {output}")
+    return 0
+
+
+def handle_snapshot(args: argparse.Namespace) -> int:
+    """Freeze the last scrape into data/snapshot."""
+    from ctr.snapshot import snapshot_from_raw
+
+    manifest = snapshot_from_raw(load_settings())
+    for label, entry in manifest["files"].items():
+        print(f"{label}: {entry['rows']:,} rows, sha256 {entry['sha256']}")
     return 0
 
 

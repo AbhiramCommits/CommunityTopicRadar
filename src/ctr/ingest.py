@@ -6,23 +6,25 @@ import json
 import logging
 import time
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
+from datetime import time as clock
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, func, select, text
+from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from ctr.config import Settings
 from ctr.db import get_engine, init_db, session_scope, upsert_many
 from ctr.models import Answer, Author, EngagementDaily, Post, PostTag, Tag
 from ctr.scrape import StackExchangeClient, _utc_datetime, parse_answer, parse_question
+from ctr.snapshot import load_snapshot
 
 logger = logging.getLogger(__name__)
 SQL_DIR = Path(__file__).resolve().parents[2] / "sql"
 
 
-def _record_from_sample(raw: dict[str, Any]) -> dict[str, Any]:
+def _record_from_sample(raw: dict[str, Any], site: str = "stats") -> dict[str, Any]:
     record = dict(raw)
     record["created_at"] = _utc_datetime(record.get("created_at"))
     record.setdefault("author_reputation", 0)
@@ -33,7 +35,7 @@ def _record_from_sample(raw: dict[str, Any]) -> dict[str, Any]:
     record.setdefault("answer_count", 0)
     record.setdefault("is_answered", False)
     record.setdefault("accepted_answer_id", None)
-    record.setdefault("source_site", "datascience")
+    record.setdefault("source_site", site)
     record.setdefault("tags", [])
     record["id"] = int(record["id"])
     return record
@@ -47,7 +49,7 @@ def _normalize_records(
         if "question_id" in raw:
             normalized.append(parse_question(raw, site=site))
         else:
-            normalized.append(_record_from_sample(raw))
+            normalized.append(_record_from_sample(raw, site))
     return normalized
 
 
@@ -58,7 +60,7 @@ def _load_sample(path: Path) -> list[dict[str, Any]]:
     return [_record_from_sample(item) for item in payload]
 
 
-def _record_answer_from_sample(raw: dict[str, Any]) -> dict[str, Any]:
+def _record_answer_from_sample(raw: dict[str, Any], site: str = "stats") -> dict[str, Any]:
     record = dict(raw)
     record["created_at"] = _utc_datetime(record.get("created_at"))
     record.setdefault("author_reputation", 0)
@@ -66,7 +68,7 @@ def _record_answer_from_sample(raw: dict[str, Any]) -> dict[str, Any]:
     record.setdefault("author_id", None)
     record.setdefault("score", 0)
     record.setdefault("is_accepted", False)
-    record.setdefault("source_site", "datascience")
+    record.setdefault("source_site", site)
     record["id"] = int(record["id"])
     record["question_id"] = int(record["question_id"])
     return record
@@ -85,7 +87,7 @@ def _normalize_answers(raw_answers: list[dict[str, Any]], site: str) -> list[dic
         if "answer_id" in raw:
             normalized.append(parse_answer(raw, site=site))
         else:
-            normalized.append(_record_answer_from_sample(raw))
+            normalized.append(_record_answer_from_sample(raw, site))
     return normalized
 
 
@@ -98,10 +100,20 @@ def _load_engagement_sql() -> str:
     return (SQL_DIR / "engagement_daily.sql").read_text(encoding="utf-8")
 
 
+def _window(settings: Settings) -> tuple[int | None, int | None]:
+    """Return the configured scrape window as epoch seconds, both days included."""
+
+    def epoch(day: Any, at: clock) -> int | None:
+        return int(datetime.combine(day, at, tzinfo=UTC).timestamp()) if day else None
+
+    return epoch(settings.from_date, clock.min), epoch(settings.to_date, clock.max)
+
+
 def run_ingest(
     settings: Settings,
     *,
     offline: bool = False,
+    snapshot: bool = False,
     sample_path: Path | str | None = None,
     answers_path: Path | str | None = None,
     engine: Engine | None = None,
@@ -124,7 +136,10 @@ def run_ingest(
         "answers_sample.json"
     )
     client: StackExchangeClient | None = None
-    if sample_path is not None:
+    if snapshot:
+        records, raw_answers = load_snapshot(settings.snapshot_dir)
+        source = "snapshot"
+    elif sample_path is not None:
         records = _load_sample(Path(sample_path))
         if inferred_answers.exists():
             raw_answers = _load_answer_sample(inferred_answers)
@@ -168,10 +183,16 @@ def run_ingest(
             delay=settings.request_delay,
             cache_dir=settings.cache_dir,
             raw_dir=settings.raw_dir,
+            api_key=settings.stackexchange_key,
         )
-        for page in client.fetch_questions(settings.pages):
+        fromdate, todate = _window(settings)
+        # A fixed window is read to its end. Without one, the newest pages are read.
+        pages = None if fromdate is not None else settings.pages
+        for page in client.fetch_questions(pages, fromdate, todate):
             raw_questions.extend(page)
         records = _normalize_records(raw_questions, settings.site)
+        if not records:
+            raise RuntimeError("No questions were ingested; check the scrape configuration")
         oldest = min(record["created_at"] for record in records)
         answer_client = StackExchangeClient(
             site=settings.site,
@@ -180,8 +201,9 @@ def run_ingest(
             cache_dir=settings.cache_dir,
             raw_dir=settings.raw_dir,
             raw_namespace=f"{settings.site}_answers",
+            api_key=settings.stackexchange_key,
         )
-        for page in answer_client.fetch_answers(int(oldest.timestamp())):
+        for page in answer_client.fetch_answers(int(oldest.timestamp()), todate=todate):
             raw_answers.extend(page)
 
     if not records:
@@ -297,6 +319,12 @@ def run_ingest(
             for name in names
             if name in tag_map
         ]
+        # A question can lose a tag between two scrapes, so its links are replaced.
+        post_ids = list(post_tag_names)
+        for start in range(0, len(post_ids), 500):
+            session.execute(
+                delete(PostTag).where(PostTag.post_id.in_(post_ids[start : start + 500]))
+            )
         upsert_many(session, PostTag, links, ["post_id", "tag_id"])
 
         session.execute(text("DELETE FROM engagement_daily"))
@@ -321,7 +349,7 @@ def run_ingest(
     raw_page_count = 0
     raw_answer_pages = 0
     for path, key in ((manifest_path, "questions"), (answer_manifest_path, "answers")):
-        if not path.exists():
+        if source not in {"api", "raw-replay"} or not path.exists():
             continue
         try:
             count = len(json.loads(path.read_text(encoding="utf-8")))
@@ -336,7 +364,8 @@ def run_ingest(
     stats: dict[str, Any] = {
         "generated_at": datetime.now().astimezone().isoformat(),
         "source": source,
-        "source_site": settings.site,
+        "source_site": ", ".join(sorted({record["source_site"] for record in records})),
+        "database": active_engine.dialect.name,
         "offline": offline,
         "raw_pages": raw_page_count,
         "raw_answer_pages": raw_answer_pages,

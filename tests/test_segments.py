@@ -9,6 +9,7 @@ from ctr.analysis.segments import (
     FEATURE_COLUMNS,
     build_author_features,
     cluster_authors,
+    compare_dbscan,
     label_segments,
 )
 
@@ -124,3 +125,18 @@ def test_build_author_features() -> None:
 
 def test_build_author_features_empty() -> None:
     assert build_author_features(pd.DataFrame(), pd.DataFrame()).empty
+
+
+def test_dbscan_and_kmeans_are_scored_on_the_same_points() -> None:
+    rng = np.random.default_rng(5)
+    dense = np.vstack([rng.normal(center, 0.1, size=(40, 2)) for center in (0.0, 5.0)])
+    points = np.vstack([dense, rng.uniform(-40, 40, size=(20, 2))])
+    kmeans_labels = np.r_[np.zeros(40, int), np.ones(60, int)]
+    scores = compare_dbscan(points, kmeans_labels)
+    assert scores["dbscan_clusters"] == 2
+    assert scores["dbscan_noise"] == 20
+    assert scores["dbscan_noise_share"] == 0.2
+    # Dropping the noise flatters DBSCAN; K-Means looks as good on the points that are left.
+    assert scores["dbscan_silhouette_clustered_points"] > 0.9
+    assert scores["kmeans_silhouette_clustered_points"] > 0.9
+    assert scores["dbscan_silhouette_all_points"] < 0.8

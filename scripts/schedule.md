@@ -5,10 +5,11 @@ Each run is reproducible from the raw payloads it saves.
 
 ## Job shape
 
-1. Read `DATABASE_URL`, `STACKEXCHANGE_SITE`, `SCRAPE_PAGES` and an optional
-   `OPENAI_API_KEY` from the environment.
+1. Read `DATABASE_URL`, `STACKEXCHANGE_SITE`, `SCRAPE_PAGES` and the optional
+   `STACKEXCHANGE_KEY` and `OPENAI_API_KEY` from the environment.
 2. Scrape the newest question pages with the polite, cached `StackExchangeClient`, then
-   scrape answers created in the same window.
+   scrape answers created in the same window. `scripts/check_scrape.py` stops the job when
+   the row counts do not fit the pages read or the newest post is more than three days old.
 3. Upsert posts, answers, authors and tags. Rebuild `engagement_daily` in one SQL pass.
 4. Re-run trending, content-gap, segment and anomaly analytics.
 5. Generate topic briefs. If the model call fails, use the deterministic template so the
@@ -23,7 +24,7 @@ Each run is reproducible from the raw payloads it saves.
 log, and keeps the previous working tree:
 
 ```cron
-17 3 * * 1 cd /opt/community-topic-radar && /usr/bin/flock -n /tmp/ctr.lock make all >> /var/log/community-topic-radar.log 2>&1
+17 3 * * 1 cd /opt/community-topic-radar && /usr/bin/flock -n /tmp/ctr.lock make refresh >> /var/log/community-topic-radar.log 2>&1
 ```
 
 Install it with:
@@ -48,7 +49,8 @@ secret only if model-written briefs are wanted; otherwise the template fallback 
 
 - HTTP 429/5xx responses retry with exponential backoff up to four attempts.
 - Missing or malformed cache entries are ignored and refetched.
-- A failed OpenAI call retries once and then falls back to the template.
+- A failed or rejected brief is tried four times, then replaced by the template, and the
+  report names the author of every brief.
 - The job fails loudly if ingestion returns zero posts; it will not overwrite a good report
   with an empty run.
 - Keep the previous artifact run in the CI retention policy for at least one quarter.

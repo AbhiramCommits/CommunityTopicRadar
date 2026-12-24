@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from sqlalchemy import func, select
@@ -10,6 +13,7 @@ from tests.conftest import SAMPLE_POSTS
 from ctr.db import session_scope
 from ctr.ingest import run_ingest
 from ctr.models import Answer, Author, EngagementDaily, Post, PostTag, Tag
+from ctr.scrape import StackExchangeClient
 
 
 def test_ingest_sample_and_idempotence(settings, memory_engine) -> None:
@@ -68,3 +72,34 @@ def test_ingest_writes_stats(settings, memory_engine) -> None:
     output = Path(settings.reports_dir) / "ingest_stats.json"
     assert output.exists()
     assert stats["date_min"].startswith("2026-09-02")
+    assert stats["source_site"] == "stats"
+    assert stats["raw_pages"] == 0
+
+
+def test_removed_tags_do_not_linger(settings, memory_engine, tmp_path) -> None:
+    question = {"id": 1, "title": "Q", "body_text": "", "url": "", "created_at": "2025-01-01"}
+    path = tmp_path / "posts_sample.json"
+    for tags in (["old", "kept"], ["kept"]):
+        path.write_text(json.dumps([{**question, "tags": tags}]))
+        stats = run_ingest(settings, sample_path=path, engine=memory_engine, write_stats=False)
+    assert stats["post_tags"] == 1
+
+
+def test_live_ingest_reads_a_fixed_window(settings, memory_engine, monkeypatch) -> None:
+    requests: list[tuple[str, dict]] = []
+
+    def fake(self, base_url, params):
+        requests.append((base_url, params))
+        item = {"question_id": 1, "title": "Q", "creation_date": 1_735_700_000}
+        if base_url.endswith("answers"):
+            item["answer_id"] = 2
+        return {"items": [item], "has_more": False}
+
+    monkeypatch.setattr(StackExchangeClient, "_request", fake)
+    window = replace(settings, from_date=date(2025, 1, 1), to_date=date(2025, 1, 31))
+    stats = run_ingest(window, engine=memory_engine, write_stats=False)
+    assert (stats["posts"], stats["answers"], stats["source"]) == (1, 1, "api")
+    asked = requests[0][1]
+    assert datetime.fromtimestamp(asked["fromdate"], UTC).isoformat() == "2025-01-01T00:00:00+00:00"
+    assert datetime.fromtimestamp(asked["todate"], UTC).isoformat() == "2025-01-31T23:59:59+00:00"
+    assert requests[1][1]["todate"] == asked["todate"]

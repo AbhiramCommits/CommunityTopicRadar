@@ -1,10 +1,11 @@
 {
-  "generated_at": "2026-11-05T19:52:45.695726-08:00",
-  "source": "raw-replay",
+  "generated_at": "2026-12-24T03:47:38.923474-08:00",
+  "source": "snapshot",
   "source_site": "stats",
-  "offline": true,
-  "raw_pages": 65,
-  "raw_answer_pages": 79,
+  "database": "sqlite",
+  "offline": false,
+  "raw_pages": 0,
+  "raw_answer_pages": 0,
   "posts": 6500,
   "answers": 7828,
   "authors": 5025,
@@ -20,5 +21,5 @@
     "tags": 1204,
     "post_tags": 21153
   },
-  "run_seconds": 3.96
+  "run_seconds": 1.27
 }

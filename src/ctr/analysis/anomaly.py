@@ -101,8 +101,8 @@ def detect_anomalies(
             "anomaly_days": 0,
             "robust_z_days": 0,
             "isolation_forest_days": 0,
-            "iforest_precision": None,
-            "iforest_recall": None,
+            "flagged_by_both_days": 0,
+            "flag_agreement": None,
         }
     metrics = metrics or [column for column in METRIC_COLUMNS if column in df.columns]
     working = df.copy()
@@ -153,9 +153,10 @@ def detect_anomalies(
                     "direction": "spike" if deviation > 0 else "drop",
                 }
 
-    true_positive = len(robust_days & iforest_days)
-    precision = true_positive / len(iforest_days) if iforest_days else None
-    recall = true_positive / len(robust_days) if robust_days else None
+    # There are no labelled anomalies, so this is agreement between two methods and says
+    # nothing about which one is right.
+    both, either = robust_days & iforest_days, robust_days | iforest_days
+    agreement = len(both) / len(either) if either else None
     result = pd.DataFrame(list(rows.values()), columns=ANOMALY_COLUMNS)
     if not result.empty:
         result = result.sort_values(["day", "metric"]).reset_index(drop=True)
@@ -164,14 +165,8 @@ def detect_anomalies(
         "anomaly_days": int(result["day"].nunique()) if not result.empty else 0,
         "robust_z_days": int(len(robust_days)),
         "isolation_forest_days": int(len(iforest_days)),
-        "iforest_precision": float(precision) if precision is not None else None,
-        "iforest_recall": float(recall) if recall is not None else None,
+        "flagged_by_both_days": len(both),
+        "flag_agreement": agreement,
     }
-    logger.info(
-        "Anomaly detection: %d rows, %d days, IF precision=%s recall=%s",
-        metrics_out["anomaly_count"],
-        metrics_out["anomaly_days"],
-        f"{precision:.3f}" if precision is not None else "n/a",
-        f"{recall:.3f}" if recall is not None else "n/a",
-    )
+    logger.info("Anomaly detection: %s", metrics_out)
     return result, metrics_out

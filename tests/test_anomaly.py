@@ -31,6 +31,9 @@ def test_injected_five_x_spike_is_flagged() -> None:
     anomalies, metrics = detect_anomalies(daily)
     assert anomalies["direction"].eq("spike").any()
     assert metrics["anomaly_count"] > 0
+    assert metrics["flagged_by_both_days"] == 1
+    assert 0 < metrics["flag_agreement"] <= 1
+    assert not any("precision" in name or "recall" in name for name in metrics)
 
 
 def test_flat_series_has_no_anomalies() -> None:

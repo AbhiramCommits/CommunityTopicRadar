@@ -9,6 +9,9 @@ jobs:
   weekly-refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     env:
       STACKEXCHANGE_SITE: stats
       SCRAPE_PAGES: "65"
@@ -26,8 +29,10 @@ jobs:
       - name: Refresh data and reports
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          STACKEXCHANGE_KEY: ${{ secrets.STACKEXCHANGE_KEY }}
         run: |
           python -m ctr.cli ingest
+          python scripts/check_scrape.py | tee -a "$GITHUB_STEP_SUMMARY"
           python -m ctr.cli analyze
           python -m ctr.cli brief
           python -m ctr.cli export
