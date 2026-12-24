@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer
 
 from ctr.analysis.topics import (
     TREND_COLUMNS,
+    _error,
     change_label,
     most_frequent_terms,
     rank_trending,
@@ -157,3 +160,9 @@ def test_terms_are_cut_the_same_way_on_every_machine() -> None:
     counts, terms = most_frequent_terms(CountVectorizer(), documents, 11)
     assert terms.tolist() == sorted(["common", *words[:10]])
     assert counts.shape == (3, 11)
+
+
+def test_a_perfect_fit_counts_as_zero_error() -> None:
+    # The error is a square root, and rounding can put a perfect fit just below zero.
+    models = [SimpleNamespace(reconstruction_err_=value) for value in (float("nan"), 0.5)]
+    assert [_error(model) for model in models] == [0.0, 0.5]

@@ -172,6 +172,12 @@ def _nmf(matrix: csr_matrix, k: int, init: str = "nndsvda", seed: int = RANDOM_S
     ).fit(matrix)
 
 
+def _error(model: NMF) -> float:
+    """Return the reconstruction error, with rounding below zero read as a perfect fit."""
+    error = float(model.reconstruction_err_)
+    return 0.0 if math.isnan(error) else error
+
+
 def _best_nmf(first: NMF, matrix: csr_matrix) -> tuple[NMF, int]:
     """Try random starts as well, because one start can stop at a worse solution.
 
@@ -180,8 +186,8 @@ def _best_nmf(first: NMF, matrix: csr_matrix) -> tuple[NMF, int]:
     starts = [first] + [
         _nmf(matrix, first.n_components, "random", seed) for seed in range(RANDOM_STARTS)
     ]
-    lowest = min(model.reconstruction_err_ for model in starts)
-    reached = [model for model in starts if model.reconstruction_err_ <= lowest + 1e-3]
+    lowest = min(_error(model) for model in starts)
+    reached = [model for model in starts if _error(model) <= lowest + 1e-3]
     return reached[0], len(reached)
 
 
@@ -363,7 +369,7 @@ def topic_model(df: pd.DataFrame, k: int | None = None) -> tuple[pd.DataFrame, p
         list(range(min(6, largest), largest + 1)) if k is None else [max(2, min(k, largest))]
     )
     fitted = {candidate: _nmf(matrix, candidate) for candidate in candidates}
-    errors = {candidate: float(model.reconstruction_err_) for candidate, model in fitted.items()}
+    errors = {candidate: _error(model) for candidate, model in fitted.items()}
     chosen = candidates[_elbow_index(np.array([errors[c] for c in candidates]))]
     model, starts_at_best = _best_nmf(fitted[chosen], matrix)
 
@@ -390,7 +396,7 @@ def topic_model(df: pd.DataFrame, k: int | None = None) -> tuple[pd.DataFrame, p
         }
     )
     topics.attrs["k"] = chosen
-    topics.attrs["reconstruction_error"] = float(model.reconstruction_err_)
+    topics.attrs["reconstruction_error"] = _error(model)
     topics.attrs["starts_at_best"] = starts_at_best
     topics.attrs["starts"] = RANDOM_STARTS + 1
     topics.attrs["k_errors"] = errors
