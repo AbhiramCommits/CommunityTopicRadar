@@ -89,7 +89,9 @@ with an OpenAI-compatible API works. The committed briefs came from Qwen2.5-7B-I
 rented GPU.
 
 A [weekly GitHub job](.github/workflows/scheduled-scrape.yml) scrapes the live API and stops if
-the row counts or the newest date look wrong. [SQL_EXAMPLES.md](SQL_EXAMPLES.md) has five queries
+the row counts or the newest date look wrong. The
+[run on 2026-12-24](https://github.com/AbhiramCommits/CommunityTopicRadar/actions/runs/51579838787)
+read 6,500 questions up to 2026-12-23 and 7,958 answers. [SQL_EXAMPLES.md](SQL_EXAMPLES.md) has five queries
 for analysts, and `exports/` has a star schema with DAX measures.
 
 ## What is checked, and what is not
