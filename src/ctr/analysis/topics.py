@@ -8,9 +8,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+from scipy.sparse import csr_matrix
 from scipy.stats import false_discovery_control, fisher_exact
 from sklearn.decomposition import NMF
-from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, CountVectorizer, TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, CountVectorizer, TfidfTransformer
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +59,15 @@ LATEX_STOP_WORDS = {
     "times",
 }
 STOP_WORDS = sorted(set(ENGLISH_STOP_WORDS) | LATEX_STOP_WORDS)
-TFIDF_PARAMS: dict[str, Any] = {
+COUNT_PARAMS: dict[str, Any] = {
     "stop_words": STOP_WORDS,
     "ngram_range": (1, 2),
     "min_df": 5,
-    "max_features": 4000,
-    "sublinear_tf": True,
     "token_pattern": r"(?u)\b[a-zA-Z][a-zA-Z]+\b",
 }
+MAX_TOPIC_TERMS = 4000
+MAX_TREND_TERMS = 3000
+RANDOM_STARTS = 5
 RANDOM_STATE = 42
 MIN_TREND_COUNT = 5
 MAX_FALSE_DISCOVERY_RATE = 0.05
@@ -147,6 +149,40 @@ def _documents(df: pd.DataFrame) -> pd.Series:
     title = df.get("title", pd.Series("", index=df.index)).fillna("").astype(str)
     body = df.get("body_text", pd.Series("", index=df.index)).fillna("").astype(str)
     return (title + " " + body).str.strip()
+
+
+def most_frequent_terms(
+    vectorizer: CountVectorizer, documents: pd.Series, limit: int
+) -> tuple[csr_matrix, np.ndarray]:
+    """Count the ``limit`` most frequent terms, breaking ties alphabetically.
+
+    The vectorizer's own ``max_features`` leaves ties to the sort order, which differs between
+    CPUs. The same data then gave other terms, and so other topics, on another machine.
+    """
+    counts = vectorizer.fit_transform(documents)
+    terms = np.asarray(vectorizer.get_feature_names_out())
+    totals = np.asarray(counts.sum(axis=0)).ravel()
+    kept = np.sort(np.lexsort((terms, -totals))[:limit])
+    return counts[:, kept], terms[kept]
+
+
+def _nmf(matrix: csr_matrix, k: int, init: str = "nndsvda", seed: int = RANDOM_STATE) -> NMF:
+    return NMF(
+        n_components=k, init=init, random_state=seed, max_iter=2000, tol=1e-5, solver="cd"
+    ).fit(matrix)
+
+
+def _best_nmf(first: NMF, matrix: csr_matrix) -> tuple[NMF, int]:
+    """Try random starts as well, because one start can stop at a worse solution.
+
+    Returns the best model and how many starts reached it.
+    """
+    starts = [first] + [
+        _nmf(matrix, first.n_components, "random", seed) for seed in range(RANDOM_STARTS)
+    ]
+    lowest = min(model.reconstruction_err_ for model in starts)
+    reached = [model for model in starts if model.reconstruction_err_ <= lowest + 1e-3]
+    return reached[0], len(reached)
 
 
 def _utc_series(df: pd.DataFrame) -> pd.Series:
@@ -259,22 +295,19 @@ def rank_trending(
             stop_words=STOP_WORDS,
             ngram_range=(1, 2),
             min_df=2,
-            max_features=3000,
             binary=True,
             token_pattern=r"(?u)\b[a-zA-Z]{3,}\b",
         )
-        matrix = vectorizer.fit_transform(documents)
+        matrix, terms = most_frequent_terms(vectorizer, documents, MAX_TREND_TERMS)
         keywords = pd.DataFrame(
             {
-                "term": vectorizer.get_feature_names_out(),
+                "term": terms,
                 "kind": "keyword",
                 "current_count": np.asarray(matrix[in_current.to_numpy()].sum(axis=0)).ravel(),
                 "prior_count": np.asarray(matrix[in_prior.to_numpy()].sum(axis=0)).ravel(),
             }
         )
-        informative = keywords["term"].map(
-            lambda term: BOILERPLATE_TERMS.isdisjoint(term.split())
-        )
+        informative = keywords["term"].map(lambda term: BOILERPLATE_TERMS.isdisjoint(term.split()))
         frames.append(keywords[informative.astype(bool)])
 
     counts = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
@@ -306,9 +339,7 @@ def _elbow_index(values: np.ndarray) -> int:
     return int(np.argmax(distances))
 
 
-def topic_model(
-    df: pd.DataFrame, k: int | None = None
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+def topic_model(df: pd.DataFrame, k: int | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Fit NMF topics and return top terms and document-topic assignments.
 
     With ``k=None``, candidate counts from 6 through 14 are evaluated and the
@@ -320,59 +351,21 @@ def topic_model(
         return pd.DataFrame(columns=["topic", "rank", "term", "weight"]), pd.DataFrame(
             columns=["id", "topic", "weight"]
         )
-    vectorizer = TfidfVectorizer(**TFIDF_PARAMS)
-    matrix = vectorizer.fit_transform(documents)
-    terms = np.asarray(vectorizer.get_feature_names_out())
+    counts, terms = most_frequent_terms(CountVectorizer(**COUNT_PARAMS), documents, MAX_TOPIC_TERMS)
+    matrix = TfidfTransformer(sublinear_tf=True).fit_transform(counts)
     if matrix.shape[1] < 2:
         return pd.DataFrame(columns=["topic", "rank", "term", "weight"]), pd.DataFrame(
             columns=["id", "topic", "weight"]
         )
 
-    max_possible = min(14, matrix.shape[0] - 1, matrix.shape[1])
-    min_k = min(6, max_possible)
-    candidates = list(range(min_k, max_possible + 1))
-    errors: dict[int, float] = {}
-    fitted: dict[int, NMF] = {}
-    if k is None and len(candidates) > 1:
-        for candidate in candidates:
-            model = NMF(
-                n_components=candidate,
-                init="nndsvda",
-                random_state=RANDOM_STATE,
-                max_iter=250,
-                solver="cd",
-            )
-            weights = model.fit_transform(matrix)
-            fitted[candidate] = model
-            errors[candidate] = float(model.reconstruction_err_)
-            logger.info("NMF k=%d reconstruction error=%.4f", candidate, errors[candidate])
-        chosen = candidates[_elbow_index(np.array([errors[c] for c in candidates]))]
-    else:
-        chosen = int(k or min_k)
-        chosen = max(2, min(chosen, max_possible))
-        model = NMF(
-            n_components=chosen,
-            init="nndsvda",
-            random_state=RANDOM_STATE,
-            max_iter=250,
-            solver="cd",
-        )
-        model.fit(matrix)
-        fitted[chosen] = model
-        errors[chosen] = float(model.reconstruction_err_)
-
-    model = fitted.get(chosen)
-    if model is None:
-        model = NMF(
-            n_components=chosen,
-            init="nndsvda",
-            random_state=RANDOM_STATE,
-            max_iter=250,
-            solver="cd",
-        )
-        model.fit(matrix)
-        fitted[chosen] = model
-        errors[chosen] = float(model.reconstruction_err_)
+    largest = min(14, matrix.shape[0] - 1, matrix.shape[1])
+    candidates = (
+        list(range(min(6, largest), largest + 1)) if k is None else [max(2, min(k, largest))]
+    )
+    fitted = {candidate: _nmf(matrix, candidate) for candidate in candidates}
+    errors = {candidate: float(model.reconstruction_err_) for candidate, model in fitted.items()}
+    chosen = candidates[_elbow_index(np.array([errors[c] for c in candidates]))]
+    model, starts_at_best = _best_nmf(fitted[chosen], matrix)
 
     components = model.components_
     topic_rows = []
@@ -397,7 +390,9 @@ def topic_model(
         }
     )
     topics.attrs["k"] = chosen
-    topics.attrs["reconstruction_error"] = errors.get(chosen)
+    topics.attrs["reconstruction_error"] = float(model.reconstruction_err_)
+    topics.attrs["starts_at_best"] = starts_at_best
+    topics.attrs["starts"] = RANDOM_STARTS + 1
     topics.attrs["k_errors"] = errors
     logger.info("Chose NMF k=%d by reconstruction-error elbow", chosen)
     return topics, assignments

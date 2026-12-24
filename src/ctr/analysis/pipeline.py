@@ -303,6 +303,8 @@ def run_analysis(settings: Settings) -> str:
         "nmf_reconstruction_error": _json_safe(
             topics.attrs.get("reconstruction_error")
         ),
+        "nmf_starts_at_best": topics.attrs.get("starts_at_best"),
+        "nmf_starts": topics.attrs.get("starts"),
         "topic_top_terms": top_terms,
         "trending": {
             f"{days}_days": {

@@ -21,13 +21,13 @@ these numbers from it.
 | Rising or falling terms, week over week | 0 of 89 after correction (20 posts, then 22). The largest rise, “effects”, went from 1 to 7 posts: p = 0.047, corrected q = 1.00 |
 | The same over 28 days | 0 of 670 after correction (85 posts, then 83) |
 | Largest content gaps | lasso (47% answered), difference-in-difference (30% answered), classification (46% answered) |
-| NMF topics | 9 |
+| NMF topics | 9; 3 of 6 starting points gave this same solution, the best found |
 | K-Means silhouette | 0.394 with 8 clusters on every author; 0.399 without DBSCAN's noise points |
 | DBSCAN silhouette | 0.826 with 2 clusters on every author; 0.836 without its 48 noise points (1.0%) |
 | Author segments | 246 answerer, 9 asker, 5 champion, 4,765 occasional |
 | Unusual days | 47 by robust z-score, 24 by IsolationForest, 8 by both (13% agreement) |
 | Topic briefs | 9 of 9 written by Qwen/Qwen2.5-7B-Instruct |
-| SQLite and PostgreSQL | 19 output files compared, 0 differences; whole pipeline 13.6 s and 14.5 s |
+| SQLite and PostgreSQL | 19 output files compared, 0 differences; whole pipeline 17.5 s and 18.4 s |
 <!-- results:end -->
 
 What they say:
@@ -51,7 +51,8 @@ Stack Exchange API -> scrape -> PostgreSQL or SQLite -> analyze -> brief -> expo
 - **Trends** (`analysis/topics.py`): compares the last seven full days with the seven before.
   Each term with at least five posts gets a Fisher exact test, and all of them together a
   Benjamini-Hochberg correction. A term that had no posts before is "new", without a percentage.
-- **Topics**: TF-IDF and NMF. The number of topics is the elbow of the reconstruction error.
+- **Topics** (`analysis/topics.py`): TF-IDF and NMF. The number of topics is the elbow of the
+  reconstruction error, and the best of six starting points is kept.
 - **Content gaps** (`analysis/content_gap.py`): tags with many posts and views but few answers.
   "Answered" is Stack Exchange's definition: an accepted or upvoted answer.
 - **Segments** (`analysis/segments.py`): K-Means on eight activity features, and DBSCAN scored on
@@ -123,6 +124,8 @@ for analysts, and `exports/` has a star schema with DAX measures.
   stopped asking the model for figures.
 - A silhouette score that leaves out the noise points cannot be compared with one that keeps
   them.
+- The same data gave other topics on Linux than on my Mac. scikit-learn's `max_features` breaks
+  ties by sort order, which depends on the CPU, so the vocabulary differed before any model ran.
 - Running the same pipeline on two databases and comparing the files showed differences that
   equal row counts had hidden.
 

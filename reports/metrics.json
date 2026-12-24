@@ -7,14 +7,16 @@
   "date_min": "2024-09-23T12:12:22+00:00",
   "date_max": "2026-11-05T18:19:14+00:00",
   "nmf_k": 9,
-  "nmf_reconstruction_error": 77.93256745264222,
+  "nmf_reconstruction_error": 77.93260678608443,
+  "nmf_starts_at_best": 3,
+  "nmf_starts": 6,
   "topic_top_terms": {
     "0": [
-      "effects",
-      "effect",
-      "random",
-      "mixed",
-      "model"
+      "training",
+      "features",
+      "model",
+      "validation",
+      "dataset"
     ],
     "1": [
       "distribution",
@@ -31,46 +33,46 @@
       "confidence"
     ],
     "3": [
-      "training",
-      "features",
-      "model",
-      "validation",
-      "dataset"
-    ],
-    "4": [
       "fit",
       "value",
       "error",
       "model",
       "plot"
     ],
+    "4": [
+      "effects",
+      "effect",
+      "random",
+      "mixed",
+      "model"
+    ],
     "5": [
-      "regression",
-      "variable",
-      "linear",
-      "variables",
-      "linear regression"
+      "test",
+      "tests",
+      "hypothesis",
+      "groups",
+      "group"
     ],
     "6": [
-      "survival",
-      "event",
-      "time",
-      "cox",
-      "treatment"
-    ],
-    "7": [
       "series",
       "time series",
       "time",
       "stationary",
       "arima"
     ],
+    "7": [
+      "regression",
+      "variable",
+      "linear",
+      "variables",
+      "linear regression"
+    ],
     "8": [
-      "test",
-      "tests",
-      "hypothesis",
-      "groups",
-      "group"
+      "survival",
+      "event",
+      "time",
+      "cox",
+      "treatment"
     ]
   },
   "trending": {

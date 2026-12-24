@@ -51,7 +51,11 @@ def table() -> str:
             f"({month['posts_prior']} posts, then {month['posts_current']})",
         ),
         ("Largest content gaps", gaps),
-        ("NMF topics", str(m["nmf_k"])),
+        (
+            "NMF topics",
+            f"{m['nmf_k']}; {m['nmf_starts_at_best']} of {m['nmf_starts']} starting points gave "
+            "this same solution, the best found",
+        ),
         (
             "K-Means silhouette",
             f"{m['kmeans_silhouette']:.3f} with {m['kmeans_k']} clusters on every author; "

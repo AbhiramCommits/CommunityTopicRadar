@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from sklearn.feature_extraction.text import CountVectorizer
 
 from ctr.analysis.topics import (
     TREND_COLUMNS,
     change_label,
+    most_frequent_terms,
     rank_trending,
     topic_model,
     window_masks,
@@ -145,3 +147,13 @@ def test_topic_model_empty_frame() -> None:
     topics, assignments = topic_model(pd.DataFrame(), k=3)
     assert topics.empty
     assert assignments.empty
+
+
+def test_terms_are_cut_the_same_way_on_every_machine() -> None:
+    # Thirty terms tie. Sorting on the count alone leaves the choice to the CPU's sort.
+    words = [f"w{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(30)]
+    rng = np.random.default_rng(2)
+    documents = pd.Series([" ".join(rng.permutation(["common", *words])) for _ in range(3)])
+    counts, terms = most_frequent_terms(CountVectorizer(), documents, 11)
+    assert terms.tolist() == sorted(["common", *words[:10]])
+    assert counts.shape == (3, 11)
